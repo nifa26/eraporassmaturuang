@@ -3413,6 +3413,19 @@
           </div>
           <div class="text-xs text-slate-500">Halaman 2 Rapor — Kokurikuler, Ekskul, Absensi & Kenaikan</div>
         </div>
+        ${String(sch?.semester) === '2' ? (() => {
+          const lbls = [...new Set(siswaList.map(kelasLabel))].sort((x, y) => String(x).localeCompare(String(y), undefined, { numeric: true }));
+          return `<div class="glass-card rounded-3xl p-5 flex flex-col md:flex-row md:items-end gap-3 border border-red-100">
+            <div class="flex-1">
+              <div class="text-sm font-extrabold text-slate-900 flex items-center gap-2"><i data-lucide="graduation-cap" class="w-4 h-4 text-red-700"></i> Kenaikan Kelas Massal (Semester 2)</div>
+              <p class="text-[11px] text-slate-500 mt-1">Seluruh murid pada kelas yang dipilih dinaikkan ke kelas berikutnya sekaligus (Kelas 6 diberi status Lulus). Murid berstatus <em>Tinggal di kelas</em> atau yang sudah dinaikkan tidak ikut dinaikkan.</p>
+            </div>
+            <select id="naik-massal-kelas" class="px-4 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold text-slate-900">
+              ${lbls.map(l => `<option value="${esc(l)}">Kelas ${esc(l)}</option>`).join('')}
+            </select>
+            <button type="button" onclick="window.__naikMassal()" class="px-5 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-bold flex items-center justify-center gap-2"><i data-lucide="arrow-up-right" class="w-4 h-4"></i> Naikkan Kelas</button>
+          </div>`;
+        })() : ''}
 
         <form onsubmit="window.__saveNonAkademik(event)" class="glass-card rounded-3xl p-6 space-y-6">
           <input type="hidden" name="existing_id" value="${na.id || ''}" />
@@ -3462,8 +3475,18 @@
             ${String(sch?.semester) === '2' ? `
               <div>
                 <label class="block text-xs font-extrabold text-slate-800 mb-2">3. Keterangan Kenaikan Kelas / Kelulusan (Khusus Semester 2)</label>
-                <input type="text" name="status_kenaikan" value="${na.status_kenaikan || 'Naik ke kelas VI'}" placeholder="Contoh: Naik ke kelas VI / Lulus"
-                  class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-xs font-bold" />
+                ${(() => {
+                  const RM = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+                  const k = Number(activeSiswa.kelas) || 1;
+                  const opsiK = k >= 6 ? ['Lulus', 'Tidak lulus (tinggal di kelas VI)'] : ['Naik ke kelas ' + RM[k + 1], 'Tinggal di kelas ' + RM[k]];
+                  const tersimpan = na.status_kenaikan || '';
+                  // Bila murid sudah dinaikkan otomatis (kelasnya sudah bertambah), tetap tampilkan pilihan sebelumnya
+                  if (tersimpan === 'Naik ke kelas ' + RM[k] && k > 1) { opsiK.unshift(tersimpan); opsiK.push('Tinggal di kelas ' + RM[k - 1]); }
+                  // Status tersimpan yang tidak cocok dengan kelas murid sekarang diabaikan (mis. isian lama 'Naik ke kelas VI' untuk murid kelas 4)
+                  const pilih = opsiK.includes(tersimpan) ? tersimpan : opsiK[0];
+                  return `<select name="status_kenaikan" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-xs font-bold">${opsiK.map(o => `<option value="${esc(o)}" ${o === pilih ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>
+                  <p class="text-[11px] text-slate-500 mt-1.5">Saat disimpan, murid yang <strong>naik kelas</strong> otomatis dipindahkan ke kelas berikutnya.</p>`;
+                })()}
               </div>
             ` : `
               <div class="flex items-center">
@@ -6687,6 +6710,43 @@
     showToast('Semua nilai dan capaian kompetensi tersimpan');
   };
 
+  window.__naikMassal = async () => {
+    const sch = getCurrentSekolah();
+    const label = (document.getElementById('naik-massal-kelas') || {}).value;
+    if (!label || String(sch?.semester) !== '2') return;
+    const RM = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+    const semester = '2', tahun = sch?.tahun_ajaran || '2025/2026';
+    const murid = getFilteredSiswa().filter(x => kelasLabel(x) === label);
+    const k = Number(String(label).split(' ')[0]) || 0;
+    if (!murid.length || !k) { showToast('Tidak ada murid pada kelas ini', 'error'); return; }
+    const naik = [], skip = [];
+    const recOf = x => state.data.data_non_akademik.find(r => r.siswa_id === x.id && String(r.semester) === semester);
+    murid.forEach(x => {
+      const st = String((recOf(x) || {}).status_kenaikan || '');
+      if (/^Tinggal/i.test(st) || /^Tidak lulus/i.test(st)) skip.push(x);
+      else if (k < 6 && st === 'Naik ke kelas ' + RM[k]) skip.push(x);   // sudah dinaikkan sebelumnya
+      else naik.push(x);
+    });
+    if (!naik.length) { showToast('Tidak ada murid yang perlu dinaikkan (semua sudah diproses atau tinggal kelas)', 'error'); return; }
+    const teks = k >= 6 ? 'Lulus' : 'Naik ke kelas ' + RM[k + 1];
+    const msg = k >= 6
+      ? naik.length + ' murid Kelas 6 akan diberi status "Lulus".' + (skip.length ? '\n' + skip.length + ' murid dilewati (tidak lulus).' : '') + '\nLanjutkan?'
+      : naik.length + ' murid Kelas ' + label + ' akan dipindahkan ke Kelas ' + (k + 1) + '.' + (skip.length ? '\n' + skip.length + ' murid dilewati (tinggal kelas / sudah dinaikkan).' : '') + '\nLanjutkan?';
+    if (!confirm(msg)) return;
+    const insNon = [], updNon = [], updSiswa = [];
+    naik.forEach(x => {
+      const r = recOf(x);
+      if (r) updNon.push({ ...r, status_kenaikan: teks });
+      else insNon.push({ siswa_id: x.id, semester, tahun_ajaran: tahun, status_kenaikan: teks });
+      if (k < 6) updSiswa.push({ ...x, kelas: String(k + 1), fase: faseDariKelas(k + 1) });
+    });
+    try {
+      await dbBulk('data_non_akademik', insNon, updNon);
+      if (updSiswa.length) await dbBulk('siswa', [], updSiswa);
+      showToast(k >= 6 ? naik.length + ' murid ditandai Lulus' : naik.length + ' murid dinaikkan ke Kelas ' + (k + 1));
+    } catch (err) { showToast('Gagal menaikkan kelas: ' + (err.message || err), 'error'); }
+  };
+
   window.__saveNonAkademik = async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -6708,7 +6768,24 @@
       status_kenaikan: fd.get('status_kenaikan')
     }, existingId);
 
-    if (ok) showToast('Data ekskul, absensi, kenaikan & catatan wali kelas tersimpan');
+    if (ok) {
+      // Semester 2: murid yang naik kelas otomatis pindah ke kelas berikutnya (ditentukan dari teks status, jadi aman bila disimpan berulang)
+      let pesan = 'Data ekskul, absensi, kenaikan & catatan wali kelas tersimpan';
+      const stat = String(fd.get('status_kenaikan') || '');
+      if (String(sch?.semester) === '2') {
+        const RMAP = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 };
+        const m = stat.match(/^(Naik ke kelas|Tinggal di kelas)\s+(I{1,3}|IV|V|VI)\b/i);
+        const sw = state.data.siswa.find(x => x.id === state.selectedSiswaId);
+        if (m && sw) {
+          const target = RMAP[m[2].toUpperCase()];
+          if (target && String(sw.kelas) !== String(target)) {
+            const okP = await dbSave('siswa', { kelas: String(target), fase: faseDariKelas(target) }, sw.id);
+            if (okP) pesan = sw.nama_murid + ' dipindahkan ke kelas ' + target;
+          }
+        }
+      }
+      showToast(pesan);
+    }
   };
 
   // =========================================================================
