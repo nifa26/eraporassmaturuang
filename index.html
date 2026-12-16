@@ -4752,7 +4752,7 @@
         <div class="glass-card rounded-3xl p-4 overflow-x-auto">
           <div id="print-rekap-container">
             <div class="rk-head">
-              <div class="rk-title">REKAPITULASI NILAI AKHIR PESERTA DIDIK</div>
+              <div class="rk-title">REKAPITULASI NILAI AKHIR MURID</div>
               <table class="rk-meta">
                 <tr><td style="width:90px;">Sekolah</td><td style="width:10px;">:</td><td>${esc(sch.nama_sekolah)}</td><td style="width:100px;">Kelas</td><td style="width:10px;">:</td><td>${esc(kelasPilih)}</td></tr>
                 <tr><td>Alamat</td><td>:</td><td>${esc(sch.alamat || '')}</td><td>Semester</td><td>:</td><td>${esc(sch.semester)}</td></tr>
@@ -4866,7 +4866,7 @@
       const X = await loadXlsx();
       const head = ['No', 'Nama Murid', 'NIS', ...d.mapel.map(m => m.nama_mapel), ...(d.multi ? ['Jumlah', 'Rata-rata', 'Rank'] : [])];
       const aoa = [
-        ['REKAPITULASI NILAI AKHIR PESERTA DIDIK'],
+        ['REKAPITULASI NILAI AKHIR MURID'],
         ['Sekolah', d.sch.nama_sekolah], ['Kelas', d.kelasPilih],
         ['Semester', d.sch.semester], ['Tahun Ajaran', d.sch.tahun_ajaran], [],
         head,
